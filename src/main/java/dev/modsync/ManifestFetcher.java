@@ -37,7 +37,7 @@ public final class ManifestFetcher {
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(15))
                 .header("Accept", "application/json")
-                .header("User-Agent", "ModSync/1.0.0")
+                .header("User-Agent", "ModSync/1.0.1")
                 .GET()
                 .build();
 

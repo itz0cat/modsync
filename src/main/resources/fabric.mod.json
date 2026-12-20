@@ -9,6 +9,7 @@
     "issues": "https://discord.gg/pqCfsNytfa",
     "sources": "https://github.com/itz0cat/modsync"
   },
+  "license": "PolyForm-Strict-1.0.0",
   "environment": "client",
   "entrypoints": {
     "client": [
