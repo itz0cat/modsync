@@ -48,32 +48,38 @@ On first launch, ModSync creates `config/modsync.json`:
 
 ```json
 {
-  "servers": {
-    "play.example.com": "https://example.com/mods.json"
-  }
+  "defaultPort": 25580,
+  "ports": {
+    "play.example.com": 25581
+  },
+  "trustedServers": []
 }
 ```
 
-- Server addresses are matched case-insensitively (default port `:25565` is handled transparently).
-- Manifest URLs **must** use `https://`.
-- Any server **not** listed in `servers` connects normally with no interception.
+- On Join, ModSync derives `http://<server-host>:<port>/modsync.json` (using `ports[host]` or `defaultPort` `25580`).
+- Plain HTTP is allowed **only** for this server-derived URL.
+- If the fetch fails or the server is not running [ModSyncServer](https://github.com/itz0cat/modsyncserver), ModSync connects normally.
+- First time a server returns a manifest, ModSync displays the mod list and asks whether to trust it before saving the host to `trustedServers`.
 
-### Manifest Format
+### Manifest Format (`ModSyncServer`)
 
-Host a JSON array over HTTPS:
+JSON array of entries:
 
 ```json
 [
-  { "modId": "zoomify", "slug": "zoomify", "version": "" },
-  { "modId": "sodium", "slug": "sodium", "version": "<modrinth-version-id>" }
+  {
+    "modId": "zoomify",
+    "projectId": "w7ThoJFB",
+    "slug": "zoomify",
+    "versionId": "<modrinth-version-id>",
+    "versionNumber": "2.14.6+1.21.11"
+  }
 ]
 ```
 
-| Field | Required | Description |
-| :--- | :---: | :--- |
-| `modId` | Yes | Fabric mod ID checked against `api.getMods()` |
-| `slug` | Yes | Modrinth project slug or ID passed to `ChangeRequest.add(...)` |
-| `version` | No | Modrinth version ID to pin an exact version; leave empty for the latest compatible version |
+- Missing mods use `ChangeRequest.add(projectId, versionId)`.
+- Installed-but-disabled mods use `ChangeRequest.on(modId)`.
+- Installed mods with a different version are shown honestly as mismatches on the confirm screen, because Hotwire's public API has no supported call to move an installed mod to a specific version (`ChangeRequest.update(...)` always fetches the newest).
 
 ---
 

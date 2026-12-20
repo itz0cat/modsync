@@ -4,12 +4,12 @@ import dev.modsync.screen.ConfirmPlanScreen;
 import dev.modsync.screen.FaultsWarningScreen;
 import dev.modsync.screen.MessageScreen;
 import dev.modsync.screen.ProgressScreen;
+import dev.modsync.screen.TrustServerScreen;
 import dev.modsync.screen.WarningScreen;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
@@ -34,32 +34,95 @@ public final class ModSyncFlow {
         if (entry == null || entry.address == null || entry.address.isBlank()) {
             return false;
         }
+
         ModSyncClient.reloadConfig();
-        Optional<String> manifestUrl = ModSyncClient.getConfig().findManifestUrl(entry.address);
-        if (manifestUrl.isEmpty()) {
+        ModSyncConfig config = ModSyncClient.getConfig();
+        String host = ModSyncConfig.extractHost(entry.address);
+        if (host.isEmpty()) {
             return false;
         }
 
+        String manifestUrl = config.buildManifestUrl(entry.address);
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!FabricLoader.getInstance().isModLoaded(HOTWIRE_MOD_ID)) {
-            client.setScreen(new MessageScreen(
-                    parent,
-                    Text.literal("Hotwire Required"),
-                    List.of(
-                            "This server uses ModSync to install required Modrinth mods.",
-                            "Install Hotwire from Modrinth to join automatically.",
-                            "URL: " + HOTWIRE_MODRINTH_URL
-                    ),
-                    Text.literal("Open Modrinth"),
-                    () -> Util.getOperatingSystem().open(HOTWIRE_MODRINTH_URL)
-            ));
-            return true;
-        }
 
+        // Fetch manifest first; if ModSyncServer is not running / unreachable, connect normally.
+        ProgressScreen progress = new ProgressScreen(
+                parent,
+                Text.literal("ModSync"),
+                () -> "Checking " + host + " for mod manifest...",
+                () -> 0.0f
+        );
+        client.setScreen(progress);
+
+        ManifestFetcher.fetchServerDerivedAsync(manifestUrl).whenComplete((manifest, error) -> client.execute(() -> {
+            if (progress.isCancelled()) {
+                return;
+            }
+            if (error != null) {
+                Throwable cause = error.getCause() != null ? error.getCause() : error;
+                ModSyncClient.LOGGER.info("No ModSync manifest at {} ({}); connecting normally.",
+                        manifestUrl, cause.getMessage());
+                connectNow(client, parent, entry);
+                return;
+            }
+            if (manifest == null || manifest.isEmpty()) {
+                connectNow(client, parent, entry);
+                return;
+            }
+
+            if (!FabricLoader.getInstance().isModLoaded(HOTWIRE_MOD_ID)) {
+                client.setScreen(new MessageScreen(
+                        parent,
+                        Text.literal("Hotwire Required"),
+                        List.of(
+                                "This server publishes a ModSync mod list.",
+                                "Install Hotwire from Modrinth to sync mods automatically.",
+                                "URL: " + HOTWIRE_MODRINTH_URL
+                        ),
+                        Text.literal("Open Modrinth"),
+                        () -> Util.getOperatingSystem().open(HOTWIRE_MODRINTH_URL)
+                ));
+                return;
+            }
+
+            if (!config.isTrusted(host)) {
+                List<String> previewLines = new ArrayList<>();
+                previewLines.add("Server reports " + manifest.size() + " required Modrinth mod(s):");
+                for (ManifestEntry m : manifest) {
+                    String ver = m.hasVersionNumber() ? " " + m.versionNumber()
+                            : (m.hasPinnedVersion() ? " [" + m.versionId() + "]" : "");
+                    previewLines.add(" - " + m.displayName() + ver);
+                }
+                client.setScreen(new TrustServerScreen(
+                        parent,
+                        host,
+                        manifestUrl,
+                        previewLines,
+                        () -> {
+                            config.markTrusted(host);
+                            beginHotwireSync(client, parent, entry, manifest);
+                        },
+                        () -> client.setScreen(parent)
+                ));
+                return;
+            }
+
+            beginHotwireSync(client, parent, entry, manifest);
+        }));
+
+        return true;
+    }
+
+    private static void beginHotwireSync(
+            MinecraftClient client,
+            Screen parent,
+            ServerInfo entry,
+            List<ManifestEntry> manifest
+    ) {
         // Opening prompt MUST be shown before any change/planning.
         // If showPrompt() returns true, Hotwire opened its prompt screen; stop here.
         if (HotwireCompat.showOpeningPrompt()) {
-            return true;
+            return;
         }
 
         // Downloads warning MUST be shown and accepted before planChange(),
@@ -74,45 +137,14 @@ public final class ModSyncFlow {
                     warning.acceptText(),
                     () -> {
                         warning.accept().run();
-                        startSync(client, parent, entry, manifestUrl.get());
+                        compareAndPlan(client, parent, entry, manifest);
                     },
                     () -> client.setScreen(parent)
             ));
-            return true;
+            return;
         }
 
-        startSync(client, parent, entry, manifestUrl.get());
-        return true;
-    }
-
-    private static void startSync(MinecraftClient client, Screen parent, ServerInfo entry, String manifestUrl) {
-        ProgressScreen progress = new ProgressScreen(
-                parent,
-                Text.literal("ModSync"),
-                () -> "Fetching mod manifest for " + entry.address + "...",
-                () -> 0.0f
-        );
-        client.setScreen(progress);
-
-        ManifestFetcher.fetchAsync(manifestUrl).whenComplete((manifest, error) -> client.execute(() -> {
-            if (progress.isCancelled()) {
-                return;
-            }
-            if (error != null) {
-                Throwable cause = error.getCause() != null ? error.getCause() : error;
-                ModSyncClient.LOGGER.error("Failed to fetch manifest from {}: {}", manifestUrl, cause.getMessage());
-                client.setScreen(new MessageScreen(
-                        parent,
-                        Text.literal("Manifest Error"),
-                        List.of(
-                                "Could not fetch the mod manifest for this server.",
-                                cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName()
-                        )
-                ));
-                return;
-            }
-            compareAndPlan(client, parent, entry, manifest);
-        }));
+        compareAndPlan(client, parent, entry, manifest);
     }
 
     private static void compareAndPlan(
@@ -122,34 +154,55 @@ public final class ModSyncFlow {
             List<ManifestEntry> manifest
     ) {
         List<HotwireCompat.InstalledMod> installed = HotwireCompat.getInstalledMods();
-        Map<String, Boolean> modStatus = new HashMap<>();
+        Map<String, HotwireCompat.InstalledMod> installedMap = new HashMap<>();
         for (HotwireCompat.InstalledMod mod : installed) {
-            modStatus.put(mod.id(), mod.on());
+            installedMap.put(mod.id(), mod);
         }
 
         List<String> toEnable = new ArrayList<>();
         List<ManifestEntry> toAdd = new ArrayList<>();
+        List<String> mismatches = new ArrayList<>();
+
         for (ManifestEntry required : manifest) {
-            Boolean isOn = modStatus.get(required.modId());
-            if (isOn == null) {
+            HotwireCompat.InstalledMod local = installedMap.get(required.modId());
+            if (local == null) {
                 toAdd.add(required);
-            } else if (!isOn) {
+            } else if (!local.on()) {
                 toEnable.add(required.modId());
+            } else if (required.hasVersionNumber()
+                    && local.version() != null
+                    && !local.version().isBlank()
+                    && !local.version().equals(required.versionNumber())) {
+                mismatches.add("Version mismatch for " + required.displayName()
+                        + ": installed " + local.version()
+                        + ", server wants " + required.versionNumber()
+                        + " (Hotwire API cannot switch an installed mod to a specific version).");
             }
         }
 
         if (toEnable.isEmpty() && toAdd.isEmpty()) {
-            connectNow(client, parent, entry);
+            if (mismatches.isEmpty()) {
+                connectNow(client, parent, entry);
+                return;
+            }
+            // Only version mismatches exist: show them honestly on the confirm screen.
+            client.setScreen(new ConfirmPlanScreen(
+                    parent,
+                    List.of("Installed mods differ from the server's required versions:"),
+                    mismatches,
+                    false,
+                    false,
+                    () -> {},
+                    () -> {},
+                    () -> client.setScreen(parent)
+            ));
             return;
         }
 
         ProgressScreen planningScreen = new ProgressScreen(
                 parent,
                 Text.literal("Preparing Mod Changes"),
-                () -> {
-                    HotwireCompat.ProgressSnapshot snap = HotwireCompat.getProgressSnapshot();
-                    return snap.status();
-                },
+                () -> HotwireCompat.getProgressSnapshot().status(),
                 () -> HotwireCompat.getProgressSnapshot().fraction()
         );
         client.setScreen(planningScreen);
@@ -159,10 +212,13 @@ public final class ModSyncFlow {
                 plan.cancel().run();
                 return;
             }
+            List<String> blockers = new ArrayList<>(plan.blockers());
+            blockers.addAll(mismatches);
+
             client.setScreen(new ConfirmPlanScreen(
                     parent,
                     plan.lines(),
-                    plan.blockers(),
+                    blockers,
                     plan.canApply(),
                     plan.canWaitForNextStart(),
                     () -> applyPlan(client, parent, entry, plan, false),
@@ -233,7 +289,6 @@ public final class ModSyncFlow {
                 return;
             }
 
-            // REFUSED / FAILED / NEEDS_REOPEN (or unexpected state): show message and do NOT connect.
             List<String> lines = new ArrayList<>();
             lines.add("Result: " + outcome.kind());
             if (outcome.message() != null && !outcome.message().isBlank()) {

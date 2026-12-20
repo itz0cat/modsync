@@ -57,10 +57,11 @@ public final class ConfirmPlanScreen extends Screen {
             }
         }
 
-        if (!canApply && !blockers.isEmpty()) {
+        if (!blockers.isEmpty()) {
             wrapped.add(OrderedText.EMPTY);
             blockerFlags.add(false);
-            for (OrderedText part : this.textRenderer.wrapLines(Text.literal("Blockers:"), maxTextWidth)) {
+            String heading = canApply ? "Version Mismatches / Warnings:" : "Blockers / Version Mismatches:";
+            for (OrderedText part : this.textRenderer.wrapLines(Text.literal(heading), maxTextWidth)) {
                 wrapped.add(part);
                 blockerFlags.add(true);
             }

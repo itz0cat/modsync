@@ -15,29 +15,34 @@ import java.util.concurrent.CompletableFuture;
 
 public final class ManifestFetcher {
     private static final HttpClient CLIENT = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(15))
+            .connectTimeout(Duration.ofSeconds(4))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
     private ManifestFetcher() {
     }
 
-    public static CompletableFuture<List<ManifestEntry>> fetchAsync(String url) {
+    /**
+     * Fetches a server-derived manifest URL (http://<server-host>:<port>/modsync.json).
+     * Plain HTTP is strictly allowed ONLY for this server-derived URL.
+     */
+    public static CompletableFuture<List<ManifestEntry>> fetchServerDerivedAsync(String url) {
         URI uri;
         try {
             uri = URI.create(url.trim());
         } catch (IllegalArgumentException e) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Invalid manifest URL: " + url, e));
         }
-        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
             return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("Manifest URL must use HTTPS: " + url));
+                    new IllegalArgumentException("Unsupported manifest URL scheme: " + scheme));
         }
 
         HttpRequest request = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(15))
+                .timeout(Duration.ofSeconds(5))
                 .header("Accept", "application/json")
-                .header("User-Agent", "ModSync/1.0.1")
+                .header("User-Agent", "ModSync/1.1.0")
                 .GET()
                 .build();
 
@@ -65,12 +70,17 @@ public final class ManifestFetcher {
             }
             JsonObject obj = element.getAsJsonObject();
             String modId = readString(obj, "modId");
+            String projectId = readString(obj, "projectId");
             String slug = readString(obj, "slug");
-            String version = readString(obj, "version");
-            if (modId.isEmpty() || slug.isEmpty()) {
-                throw new IllegalStateException("Manifest entry at index " + i + " is missing modId or slug.");
+            String versionId = readString(obj, "versionId");
+            if (versionId.isEmpty()) {
+                versionId = readString(obj, "version");
             }
-            entries.add(new ManifestEntry(modId, slug, version));
+            String versionNumber = readString(obj, "versionNumber");
+            if (modId.isEmpty() || (projectId.isEmpty() && slug.isEmpty())) {
+                throw new IllegalStateException("Manifest entry at index " + i + " is missing modId or projectId/slug.");
+            }
+            entries.add(new ManifestEntry(modId, projectId, slug, versionId, versionNumber));
         }
         return entries;
     }

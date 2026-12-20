@@ -22,7 +22,7 @@ final class HotwireCompat {
     private HotwireCompat() {
     }
 
-    record InstalledMod(String id, boolean on) {
+    record InstalledMod(String id, String version, boolean on) {
     }
 
     record PromptData(
@@ -94,7 +94,7 @@ final class HotwireCompat {
         List<ModState> mods = HotwireApi.getInstance().getMods();
         List<InstalledMod> result = new ArrayList<>(mods.size());
         for (ModState mod : mods) {
-            result.add(new InstalledMod(mod.id(), mod.on()));
+            result.add(new InstalledMod(mod.id(), mod.version(), mod.on()));
         }
         return result;
     }
@@ -109,10 +109,11 @@ final class HotwireCompat {
             request.on(modId);
         }
         for (ManifestEntry entry : toAdd) {
+            String target = entry.addTarget();
             if (entry.hasPinnedVersion()) {
-                request.add(entry.slug(), entry.version());
+                request.add(target, entry.versionId());
             } else {
-                request.add(entry.slug());
+                request.add(target);
             }
         }
         return HotwireApi.getInstance().planChange(request).thenApply(plan -> new PlanView(
