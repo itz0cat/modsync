@@ -1,0 +1,77 @@
+plugins {
+    id 'fabric-loom' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+    }
+}
+
+configurations {
+    hotwire
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // Compile-only against Hotwire's public API jar inside META-INF/jars/hotwire-core.jar.
+    // Never bundle Hotwire or copy its code.
+    hotwire "maven.modrinth:irenehotwire:${project.hotwire_version}"
+    compileOnly files({
+        zipTree(configurations.hotwire.singleFile)
+            .matching { include "META-INF/jars/hotwire-core.jar" }
+            .singleFile
+    })
+}
+
+tasks.register('printHotwireApi') {
+    doLast {
+        def jarFile = zipTree(configurations.hotwire.singleFile)
+            .matching { include "META-INF/jars/hotwire-core.jar" }
+            .singleFile
+        println "=== hotwire-core.jar: ${jarFile} ==="
+        def zf = new java.util.zip.ZipFile(jarFile)
+        def classes = zf.entries().toList()
+            .collect { it.name }
+            .findAll { it.startsWith("dev/moon/hotwire/api/") && it.endsWith(".class") && !it.contains('$') }
+            .sort()
+            .collect { it.substring(0, it.length() - 6).replace('/', '.') }
+        zf.close()
+        println "Public API classes: ${classes.join(', ')}"
+        if (!classes.isEmpty()) {
+            def cmd = ['javap', '-cp', jarFile.absolutePath, '-public'] + classes
+            def proc = new ProcessBuilder(cmd).redirectErrorStream(true).start()
+            print proc.inputStream.text
+            proc.waitFor()
+        }
+    }
+}
+
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") {
+        expand "version": inputs.properties.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+    // No withSourcesJar(): the build produces exactly ONE jar in build/libs
+}

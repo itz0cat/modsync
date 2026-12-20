@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "modsync",
+  "version": "${version}",
+  "name": "ModSync",
+  "description": "Syncs required Modrinth mods for a server via Hotwire before connecting.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.modsync.ModSyncClient"
+    ]
+  },
+  "mixins": [
+    "modsync.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "hotwire": "*"
+  }
+}
