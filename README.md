@@ -37,3 +37,7 @@ Manifest JSON format (must be served over `https://`):
 - Calls `api.showPrompt()` first and stops if it returns `true`.
 - Checks `api.findDownloadsWarning()` before `planChange(...)` and displays its text for player acceptance.
 - Never calls `.join()` on Hotwire futures from the game thread.
+
+## Support & Bug Reports
+
+Join the Discord server for support and bug reports: [https://discord.gg/pqCfsNytfa](https://discord.gg/pqCfsNytfa)

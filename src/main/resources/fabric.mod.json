@@ -4,6 +4,11 @@
   "version": "${version}",
   "name": "ModSync",
   "description": "Syncs required Modrinth mods for a server via Hotwire before connecting.",
+  "contact": {
+    "homepage": "https://discord.gg/pqCfsNytfa",
+    "issues": "https://discord.gg/pqCfsNytfa",
+    "sources": "https://github.com/itz0cat/modsync"
+  },
   "environment": "client",
   "entrypoints": {
     "client": [

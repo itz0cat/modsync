@@ -1,9 +1,11 @@
 package dev.modsync;
 
+import dev.moon.hotwire.api.ApiStatus;
 import dev.moon.hotwire.api.ChangeRequest;
 import dev.moon.hotwire.api.HotwireApi;
 import dev.moon.hotwire.api.ModState;
 import dev.moon.hotwire.api.OpeningPrompt;
+import dev.moon.hotwire.api.SwitchProgress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -137,13 +139,33 @@ final class HotwireCompat {
 
     static ProgressSnapshot getProgressSnapshot() {
         HotwireApi api = HotwireApi.getInstance();
-        String status = String.valueOf(api.getStatus());
-        float fraction = (float) api.getProgress();
-        if (fraction < 0.0f) {
-            fraction = 0.0f;
-        } else if (fraction > 1.0f) {
-            fraction = 1.0f;
+        ApiStatus status = api.getStatus();
+        SwitchProgress progress = api.getProgress();
+
+        String text;
+        double frac;
+        if (progress != null && progress.running()) {
+            String step = progress.step();
+            String subject = progress.subject();
+            if (step != null && !step.isBlank()) {
+                text = (subject != null && !subject.isBlank()) ? step + " (" + subject + ")" : step;
+            } else {
+                text = status != null && status.message() != null && !status.message().isBlank()
+                        ? status.message()
+                        : "Working...";
+            }
+            frac = progress.fraction();
+        } else if (status != null) {
+            text = status.message() != null && !status.message().isBlank()
+                    ? status.message()
+                    : String.valueOf(status.state());
+            frac = status.progress();
+        } else {
+            text = "Working...";
+            frac = 0.0;
         }
-        return new ProgressSnapshot(status, fraction);
+
+        float clamped = (float) Math.max(0.0, Math.min(1.0, frac));
+        return new ProgressSnapshot(text, clamped);
     }
 }
